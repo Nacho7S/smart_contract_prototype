@@ -164,15 +164,96 @@ panel owner muncul karena `owner()` dibaca langsung dari chain.
 > - Di Windows PowerShell, set env var dengan: `$env:DEPLOY_ACCOUNT=2; npm run deploy:as`
 > - Di CMD: `set DEPLOY_ACCOUNT=2 && npm run deploy:as`
 
-## Skenario Uji (untuk demo/laporan)
+## Bukti Uji
 
-| Langkah | Akun | Aksi | Hasil yang diharapkan |
-|---|---|---|---|
-| 1 | #0 (owner) | Tambah proyek | Proyek muncul di tabel, status `Submitted`/`Draft` |
-| 2 | #0 (owner) | Add Reviewer akun #1 | `isReviewer(#1) = true` |
-| 3 | #1 (reviewer) | Update Status → Approved | Badge berubah hijau; panel owner tersembunyi |
-| 4 | #1 | Coba ubah proyek yang sudah Approved | Revert: "Cannot change approved project" |
-| 5 | #2 (bukan reviewer) | Connect | Role "bukan reviewer", panel update status tersembunyi |
+Pengujian mengikuti **Skenario Pengujian Minimum** pada spesifikasi Tugas 7
+(Pertemuan 10 — Prototipe Smart Contract dan Integrasi Aplikasi). Seluruh
+skenario diuji langsung pada dApp + Hardhat local node; screenshot bukti
+tersimpan di folder [`evidence/`](evidence/) dan disertakan di bawah.
+
+### Ringkasan Hasil
+
+| No | Test (spesifikasi) | Expected | Implementasi di proyek ini | Hasil |
+|---|---|---|---|---|
+| 1 | Deploy contract | Berhasil; admin/owner terinisialisasi | `npm run deploy` → owner = akun #0 (`0xf39F...2266`) | ✅ Lulus |
+| 2 | Create data/asset valid | State tersimpan; event terbit | `addProject(title, metadataHash)` oleh owner → `ProjectCreated` event, Project Count bertambah | ✅ Lulus |
+| 3 | Read/query state | Nilai sesuai transaksi sebelumnya | Tabel "Daftar Proyek" memuat `getProject(1..n)`; badge status & proposer cocok dengan data yang disimpan | ✅ Lulus |
+| 4 | Unauthorized action | Ditolak/revert | Non-owner memanggil `addReviewer` → revert `"Only owner can call this function"`; non-reviewer memanggil `updateStatus` → revert `"Only reviewer can call this function"` | ✅ Lulus |
+| 5 | Invalid/duplicate input | Ditolak sesuai rule | Judul kosong → revert `"Title cannot be empty"`; metadata hash kosong → revert `"Metadata hash cannot be empty"`; ID tidak ada → revert `"Project does not exist"` | ✅ Lulus |
+| 6 | Valid state transition | State berubah dan event terbit | Reviewer (`updateStatus(id, Approved)`) → badge berubah + `StatusUpdated` event; proyek yang sudah Approved tidak bisa diubah lagi → revert `"Cannot change approved project"` (bonus: invalid transition) | ✅ Lulus |
+
+### Bukti 1 — Deploy contract
+
+Owner terinisialisasi ke akun deployer (`0xf39F...2266`) melalui constructor
+(`owner = msg.sender`).
+
+![Bukti 1 — deploy contract](evidence/Evidence-1-Deploy-contract.png)
+
+### Bukti 2 — Create data/asset valid
+
+Form **Tambah Proyek** diisi oleh owner → transaksi `addProject` sukses
+(dan event `ProjectCreated` terbit); baris baru muncul di tabel dengan status
+awal.
+
+![Bukti 2 — create valid data](evidence/Evidence-2-Create-valid-data.png)
+
+### Bukti 3 — Read/query state
+
+Hasil `getProject()` ditampilkan di tabel **Daftar Proyek**: judul, metadata
+hash (CID IPFS), badge status, proposer, dan waktu pembuatan sesuai dengan
+transaksi sebelumnya.
+
+![Bukti 3 — read state](evidence/Evidence-3-Read.png)
+
+### Bukti 4 — Unauthorized action (access control)
+
+Dua bukti: (a) akun non-owner/non-reviewer yang terhubung hanya melihat panel
+yang izinkannya (role terdeteksi dari chain); (b) pemanggilan `addReviewer`
+oleh akun #2 (non-owner) via CLI ditolak kontrak dengan revert string.
+
+**(a) Role detection di dApp — panel owner tersembunyi untuk non-owner:**
+
+![Bukti 4a — unauthorized di dApp](evidence/Evidence-4-Unauthorized-action.png)
+
+**(b) Revert on-chain via CLI — `"Only owner can call this function"`:**
+
+![Bukti 4b — revert via CLI](evidence/Evidence-4-Unauthorized-action-cli.png)
+
+### Bukti 5 — Invalid input validation
+
+Validasi input kontrak menolak data tidak valid sebelum state berubah:
+judul/metadata hash kosong dan ID proyek yang tidak ada sama-sama di-revert.
+
+**(a) Input tidak valid pada form:**
+
+![Bukti 5a — invalid input](evidence/Evidence-5-Invalid-input-validation.png)
+
+**(b) Update status dengan ID tak valid → `"Project does not exist"`:**
+
+![Bukti 5b — invalid project id](evidence/Evidence-5-Invalid-input-validation-update-project.png)
+
+### Bukti 6 — Valid state transition (+ event)
+
+Alur lengkap role reviewer: owner menambahkan reviewer → reviewer
+meng-approve proyek (badge berubah + event `StatusUpdated`) → percobaan
+mengubah proyek yang sudah Approved ditolak (`"Cannot change approved
+project"` — invalid state transition).
+
+**(a) Owner menambahkan Account #1 sebagai reviewer:**
+
+![Bukti 6a — add reviewer](evidence/Evidence-6-Valid-state-transition-add-reviewer-from-owner.png)
+
+**(b) Reviewer mengubah status proyek → Approved (event `StatusUpdated`):**
+
+![Bukti 6b — approve project](evidence/Evidence-6-Valid-state-transition-add-reviewer-from-reviewer-approve-project.png)
+
+**(c) Validasi: proyek yang sudah Approved tidak bisa diubah lagi:**
+
+![Bukti 6c — revert approved project](evidence/Evidence-6-Valid-state-transition-add-reviewer-from-reviewer-revert-project-validation.png)
+
+> Catatan: folder `evidence/` ikut di-push ke repository agar bukti uji
+> terlihat langsung di GitHub (sesuai luaran Tugas 7: "Bukti transaksi dan
+> pengujian").
 
 ## Catatan Teknis
 
