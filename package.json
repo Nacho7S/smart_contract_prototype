@@ -1,0 +1,19 @@
+{
+  "name": "project-registry-dapp",
+  "version": "1.0.0",
+  "description": "IF219 Tugas 7 \u2014 Project Registry dApp (Solidity + Hardhat 3 + ethers.js, 100% lokal)",
+  "scripts": {
+    "compile": "hardhat compile",
+    "node": "hardhat node",
+    "deploy": "hardhat run scripts/deploy.js --network localhost",
+    "deploy:as": "hardhat run scripts/deploy-as.js --network localhost",
+    "abi": "node scripts/export-abi.js",
+    "client": "node scripts/serve.js",
+    "setup": "npm install && hardhat compile"
+  },
+  "type": "module",
+  "dependencies": {
+    "@nomicfoundation/hardhat-ethers": "^4.2.3",
+    "hardhat": "^3.25.0"
+  }
+}

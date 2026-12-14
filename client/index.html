@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Project Registry DApp — Tugas 7</title>
+    <script src="./ethers.umd.min.js"></script>
+    <style>
+      :root { --ok: #1a7f37; --err: #cf222e; --muted: #57606a; }
+      body { font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+      h1 { font-size: 1.4rem; }
+      .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+      .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+      input, select, button { padding: .45rem .6rem; border: 1px solid #d0d7de; border-radius: 6px; font: inherit; }
+      button { cursor: pointer; background: #f6f8fa; }
+      button:hover { background: #eaeef2; }
+      table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+      th, td { border: 1px solid #d0d7de; padding: .4rem .6rem; text-align: left; }
+      th { background: #f6f8fa; }
+      .status-badge { padding: .1rem .5rem; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+      .st-0 { background: #eaeef2; } .st-1 { background: #ddf4ff; color: #0969da; }
+      .st-2 { background: #dafbe1; color: var(--ok); } .st-3 { background: #ffebe9; color: var(--err); }
+      #log { background: #f6f8fa; border-radius: 6px; padding: .6rem; font-size: .8rem; max-height: 180px; overflow-y: auto; white-space: pre-wrap; }
+      .muted { color: var(--muted); font-size: .85rem; }
+      .ok { color: var(--ok); } .err { color: var(--err); }
+    </style>
+  </head>
+  <body>
+    <h1>Project Registry — IF219 Tugas 7</h1>
+    <p class="muted">
+      Contract: <code id="contract-addr">-</code> · Network: Hardhat local node (chainId 31337)
+    </p>
+
+    <!-- ===== KONEKSI WALLET ===== -->
+    <div class="card">
+      <div class="row">
+        <button id="connect">Connect Wallet</button>
+        <span>Status: <b id="status">belum terhubung</b></span>
+        <span class="muted">Role: <b id="role">-</b></span>
+      </div>
+    </div>
+
+    <!-- ===== TAMBAH PROYEK (owner) ===== -->
+    <div class="card" id="card-add">
+      <h3>Tambah Proyek</h3>
+      <div class="row">
+        <input id="title" placeholder="Judul proyek" size="24" />
+        <input id="hash" placeholder="IPFS CID (ipfs://...)" size="28" />
+        <button id="add">Add Project</button>
+      </div>
+    </div>
+
+    <!-- ===== KELOLA REVIEWER (owner) ===== -->
+    <div class="card" id="card-reviewer">
+      <h3>Kelola Reviewer</h3>
+      <div class="row">
+        <input id="reviewer-addr" placeholder="0x... alamat reviewer" size="46" />
+        <button id="add-reviewer">Add Reviewer</button>
+        <button id="remove-reviewer">Remove Reviewer</button>
+      </div>
+    </div>
+
+    <!-- ===== UPDATE STATUS (reviewer/owner) ===== -->
+    <div class="card" id="card-status">
+      <h3>Update Status Proyek</h3>
+      <div class="row">
+        <label>ID: <input id="status-id" type="number" min="1" value="1" style="width:5rem" /></label>
+        <select id="status-new">
+          <option value="2">Approved</option>
+          <option value="3">Rejected</option>
+          <option value="1">Submitted</option>
+        </select>
+        <button id="update-status">Update Status</button>
+      </div>
+    </div>
+
+    <!-- ===== DAFTAR PROYEK ===== -->
+    <div class="card">
+      <h3>Daftar Proyek (Project Count: <b id="count">-</b>)</h3>
+      <div class="row"><button id="refresh">🔄 Refresh</button></div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Judul</th><th>Metadata Hash</th><th>Status</th><th>Proposer</th><th>Dibuat</th></tr>
+        </thead>
+        <tbody id="projects"><tr><td colspan="6" class="muted">Memuat data...</td></tr></tbody>
+      </table>
+    </div>
+
+    <pre id="log"></pre>
+
+    <script type="module">
+      import { CONTRACT_ADDRESS, PROJECT_REGISTRY_ABI, STATUS_NAMES } from "./abi.js";
+
+      // ===== State =====
+      let contract = null;   // contract dengan signer (untuk write)
+      let readOnly = null;   // contract read-only via RPC (untuk view tanpa wallet)
+      let isOwner = false;
+      let isReviewerRole = false;
+
+      const $ = (id) => document.getElementById(id);
+      const log = (msg, cls = "") => {
+        const el = $("log");
+        el.innerHTML += `<span class="${cls}">${msg}</span>\n`;
+        el.scrollTop = el.scrollHeight;
+      };
+      const errText = (e) => e?.shortMessage || e?.reason || e?.message || String(e);
+
+      // ===== Inisialisasi =====
+      $("contract-addr").textContent = CONTRACT_ADDRESS;
+      log(
+        window.ethers
+          ? `ℹ️ Halaman dimuat — ethers v${ethers.version} OK · kontrak ${CONTRACT_ADDRESS.slice(0, 10)}… · ABI ${PROJECT_REGISTRY_ABI.length} item`
+          : "❌ Script ethers.js GAGAL dimuat (window.ethers undefined). Hard refresh (Ctrl+Shift+R) atau cek tab Network.",
+        window.ethers ? "" : "err"
+      );
+
+      // Kontrak read-only SELALU lewat RPC node langsung (127.0.0.1:8545),
+      // tidak bergantung pada jaringan/ekstensi MetaMask — jadi daftar proyek,
+      // deteksi role, dan getCode tetap jalan walau MetaMask bermasalah.
+      let rpcProvider = null;
+      if (window.ethers) {
+        rpcProvider = new ethers.JsonRpcProvider("http://127.0.0.1:8545");
+        readOnly = new ethers.Contract(CONTRACT_ADDRESS, PROJECT_REGISTRY_ABI, rpcProvider);
+      }
+
+      // ===== KONEKSI =====
+      $("connect").onclick = async () => {
+        try {
+          if (typeof window.ethereum === "undefined") {
+            log("❌ window.ethereum tidak ada. Pakai browser Chromium (Brave/Chrome) dengan MetaMask.", "err");
+            return;
+          }
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          await provider.send("eth_requestAccounts", []);
+          const signer = await provider.getSigner();
+          contract = new ethers.Contract(CONTRACT_ADDRESS, PROJECT_REGISTRY_ABI, signer);
+
+          // Verifikasi jaringan MetaMask (harus chainId 31337) sebelum kirim tx
+          try {
+            const net = await provider.getNetwork();
+            if (Number(net.chainId) !== 31337) {
+              log(`⚠️ MetaMask ada di jaringan "${net.name}" (chainId ${net.chainId}) — pindah ke local-host (31337) sebelum kirim transaksi!`, "err");
+            }
+          } catch { /* abaikan gagal cek network */ }
+
+          const addr = await signer.getAddress();
+          $("status").textContent = addr;
+          log(`✅ Terhubung: ${addr}`);
+
+          await refreshRoles(addr);
+          await refreshAll();
+        } catch (e) {
+          log("❌ " + errText(e), "err");
+        }
+      };
+
+      async function refreshRoles(addr) {
+        try {
+          const [owner, reviewer] = await Promise.all([
+            readOnly.owner(),
+            readOnly.isReviewer(addr),
+          ]);
+          isOwner = addr.toLowerCase() === owner.toLowerCase();
+          isReviewerRole = reviewer || isOwner;
+          $("role").textContent = isOwner ? "OWNER" : isReviewerRole ? "REVIEWER" : "bukan reviewer";
+
+          // Sembunyikan panel khusus owner kalau bukan owner
+          $("card-add").style.display = isOwner ? "" : "none";
+          $("card-reviewer").style.display = isOwner ? "" : "none";
+          $("card-status").style.display = isReviewerRole ? "" : "none";
+        } catch (e) {
+          log("❌ Gagal deteksi role: " + errText(e), "err");
+        }
+      }
+
+      // ===== WRITE: Add Project =====
+      $("add").onclick = async () => {
+        try {
+          requireContract();
+          const title = $("title").value.trim();
+          const hash = $("hash").value.trim();
+          if (!title || !hash) return log("❌ Judul dan metadata hash wajib diisi.", "err");
+
+          log("Menunggu konfirmasi MetaMask (addProject)...");
+          const tx = await contract.addProject(title, hash);
+          const receipt = await tx.wait();
+          log(`✅ addProject OK — tx: ${receipt.hash}`, "ok");
+          $("title").value = ""; $("hash").value = "";
+          await refreshAll();
+        } catch (e) { log("❌ " + errText(e), "err"); }
+      };
+
+      // ===== WRITE: Add / Remove Reviewer =====
+      $("add-reviewer").onclick = () => reviewerTx(true);
+      $("remove-reviewer").onclick = () => reviewerTx(false);
+
+      async function reviewerTx(add) {
+        try {
+          requireContract();
+          const addr = $("reviewer-addr").value.trim();
+          if (!ethers.isAddress(addr)) return log("❌ Alamat reviewer tidak valid.", "err");
+
+          log(`Menunggu konfirmasi MetaMask (${add ? "add" : "remove"}Reviewer)...`);
+          const tx = add ? await contract.addReviewer(addr) : await contract.removeReviewer(addr);
+          const receipt = await tx.wait();
+          log(`✅ Reviewer ${add ? "ditambahkan" : "dihapus"} — tx: ${receipt.hash}`, "ok");
+          $("reviewer-addr").value = "";
+          await refreshAll();
+        } catch (e) { log("❌ " + errText(e), "err"); }
+      }
+
+      // ===== WRITE: Update Status =====
+      $("update-status").onclick = async () => {
+        try {
+          requireContract();
+          const id = Number($("status-id").value);
+          const newStatus = Number($("status-new").value);
+          if (!id || id < 1) return log("❌ ID proyek tidak valid.", "err");
+
+          log(`Menunggu konfirmasi MetaMask (updateStatus #${id} → ${STATUS_NAMES[newStatus - 1]})...`);
+          const tx = await contract.updateStatus(id, newStatus);
+          const receipt = await tx.wait();
+          log(`✅ updateStatus OK — tx: ${receipt.hash}`, "ok");
+          await refreshAll();
+        } catch (e) { log("❌ " + errText(e), "err"); }
+      };
+
+      // ===== READ: daftar proyek =====
+      $("refresh").onclick = refreshAll;
+
+      async function refreshAll() {
+        try {
+          if (!readOnly) throw new Error("ethers.js belum siap / RPC provider gagal dibuat.");
+          // Diagnosa: pastikan kontrak benar-benar ada di address ini
+          const code = await rpcProvider.getCode(CONTRACT_ADDRESS);
+          if (code === "0x") {
+            log(`❌ Tidak ada kontrak di ${CONTRACT_ADDRESS}. Sudah deploy ulang? (npx hardhat run deploy.js --network localhost)`, "err");
+            return;
+          }
+          const count = await readOnly.projectCount();
+          $("count").textContent = count.toString();
+
+          const rows = [];
+          for (let i = 1; i <= Number(count); i++) {
+            const p = await readOnly.getProject(i);
+            rows.push(
+              `<tr>
+                <td>${p.id}</td>
+                <td>${escapeHtml(p.title)}</td>
+                <td class="muted">${escapeHtml(p.metadataHash)}</td>
+                <td><span class="status-badge st-${p.status}">${STATUS_NAMES[p.status]}</span></td>
+                <td class="muted">${shortAddr(p.proposer)}</td>
+                <td>${new Date(Number(p.createdAt) * 1000).toLocaleString("id-ID")}</td>
+              </tr>`
+            );
+          }
+          $("projects").innerHTML = rows.length
+            ? rows.join("")
+            : `<tr><td colspan="6" class="muted">Belum ada proyek.</td></tr>`;
+        } catch (e) { log("❌ Gagal memuat data: " + errText(e), "err"); }
+      }
+
+      function requireContract() {
+        if (!contract) throw new Error("Connect wallet dulu.");
+      }
+      const shortAddr = (a) => a.slice(0, 6) + "…" + a.slice(-4);
+      const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+      // Muat data on-chain saat halaman dibuka (tanpa wallet pun bisa baca)
+      refreshAll();
+    </script>
+  </body>
+</html>
+

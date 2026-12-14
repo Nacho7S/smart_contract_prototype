@@ -1,0 +1,26 @@
+# Dependensi
+node_modules/
+
+# Hasil build Hardhat (generate ulang: npm run compile)
+artifacts/
+cache/
+
+# State & dependensi internal Hardhat/Remix
+.states/
+.deps/
+
+# Log runtime
+*.log
+
+# File sisa tooling lokal yang tidak perlu di-push
+remix.config.json
+
+# Cheat-sheet deploy via hardhat console (opsional, tidak dipakai dApp)
+scripts/deploy-cli.txt
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
