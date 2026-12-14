@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity 0.8.24;
 
 /**
  * @title ProjectRegistry
@@ -109,8 +109,11 @@ contract ProjectRegistry {
             "Status unchanged"
         );
 
-        emit StatusUpdated(_id, projects[_id].status, _newStatus, msg.sender);
+        // Simpan status lama dulu, ubah state, baru emit (pola effects-interactions
+        // yang aman & mudah diaudit)
+        Status oldStatus = projects[_id].status;
         projects[_id].status = _newStatus;
+        emit StatusUpdated(_id, oldStatus, _newStatus, msg.sender);
     }
 
     // ===== Fungsi read/view (publik) =====

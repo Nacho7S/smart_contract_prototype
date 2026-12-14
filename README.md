@@ -255,16 +255,36 @@ project"` — invalid state transition).
 > terlihat langsung di GitHub (sesuai luaran Tugas 7: "Bukti transaksi dan
 > pengujian").
 
+## Limitasi Prototipe & Pekerjaan Lanjutan
+
+Sesuai ruang lingkup Tugas 7, prototipe ini punya keterbatasan yang disadari
+— didokumentasikan sebagai bahan evaluasi dan pekerjaan lanjutan:
+
+| # | Keterbatasan | Dampak | Pekerjaan lanjutan (mitigasi) |
+|---|---|---|---|
+| 1 | **Belum ada mekanisme pause/emergency** | Jika ditemukan bug, kontrak tidak bisa "dibekukan" — transaksi tetap jalan terhadap logika yang salah | Tambahkan pola `Pausable` (OpenZeppelin) + fungsi `pause()`/`unpause()` hanya-owner, atau mode maintenance di frontend |
+| 2 | **Owner tunggal = risiko sentralisasi & key compromise** | Jika private key owner bocor, penyerang bisa menambah/hapus reviewer dan mengubah status sembarang proyek | Migrasi ke multisig (Safe) sebagai owner; atau role-based access lebih granular (mis. reviewer council); di produksi: hardware wallet / MPC |
+| 3 | **`metadataHash` belum diverifikasi ke IPFS sungguhan** | Kontrak hanya menyimpan string CID; tidak menjamin isinya ada di IPFS, tidak anti-duplikat, dan tidak mem-parse isi off-chain | Integrasi pinning service (mis. Pinata/Infura) + verifikasi CID on-chain via library, atau simpan hash SHA-256 konten agar bisa dicek ulang |
+| 4 | **State transition masih sederhana** | Status bisa lompat bebas selama belum `Approved` (mis. langsung Draft→Rejected); belum ada alur ketat Draft→Submitted→Approved/Rejected seperti siklus hidup nyata | Tambahkan state machine eksplisit: tabel transisi valid + modifier `validTransition(from, to)`; tambahkan juga status `Archived` sebagai terminal state |
+| 5 | **Belum ada deploy ke testnet publik** | Semua bukti hanya berlaku di local node (chainId 31337) yang state-nya hilang saat restart; belum menunjukkan perilaku di jaringan nyata (gas fee, latency, finality) | Deploy ke testnet gratis (Sepolia) lewat faucet; tambahkan verifikasi source di Etherscan + simpan alamat kontrak di README |
+
 ## Catatan Teknis
 
 - **Hardhat 3** bersifat ESM-only (`"type": "module"` di package.json);
   script deploy memakai `network.create()` dari `hardhat/config`.
+- **Versi compiler**: pragma kontrak disamakan dengan konfigurasi Hardhat,
+  yaitu `pragma solidity 0.8.24;` (bukan range `^0.8.20`) — sengaja dikunci
+  ke satu versi agar build deterministik dan tidak ada mismatch antara
+  source code dan `hardhat.config.js` (`solidity: "0.8.24"`).
 - Alamat kontrak deterministik: `keccak256(RLP(deployer, nonce))[12:]` —
   deploy pertama akun #0 selalu menghasilkan `0x5FbDB...aa3`; deploy oleh
   akun/nonce lain menghasilkan alamat berbeda.
 - Semua read (daftar proyek, deteksi role) lewat RPC langsung ke node,
   sehingga tetap jalan tanpa MetaMask; MetaMask hanya dipakai menandatangani
   transaksi.
+- `updateStatus` mengikuti pola *checks-effects-interactions*: validasi →
+  simpan status lama → ubah state → emit event — aman dari reentrancy dan
+  mudah diaudit.
 - `abi.js` adalah file auto-generated (`scripts/export-abi.js`) — jangan
   diedit manual.
 
